@@ -1442,5 +1442,96 @@ window.clearSelectionsOnServer = async function () {};
 /* Sua loi: man hinh dang nhap (#login display:flex) de len .screen{display:none} nen luon hien tren dau thu vien */
 #login:not(.active) { display: none; }
 </style>
-</body>
+<script>(function () {
+  const g = id => document.getElementById(id);
+  const stage = g('lbStage');
+  if (!stage || g('cmpBox')) return;
+  let cmpOn = true, pos = 50, dragging = false, curMatch = null;
+  const st = document.createElement('style');
+  st.textContent = '#cmpBox{position:relative;display:none;overflow:hidden;border-radius:4px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:ew-resize;background:#111}' +
+    '#cmpBox img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;max-width:none;max-height:none;pointer-events:none;-webkit-user-drag:none;border-radius:0}' +
+    '#cmpBox .cmp-line{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 6px rgba(0,0,0,.6);pointer-events:none}' +
+    '#cmpBox .cmp-knob{position:absolute;top:50%;left:50%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:#fff;color:#2a2a2a;font-size:16px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 10px rgba(0,0,0,.5)}' +
+    '#cmpBox .cmp-tag{position:absolute;top:10px;padding:4px 10px;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;font-size:12px;font-weight:600;pointer-events:none}' +
+    '#cmpBox .cmp-tag.l{left:10px}#cmpBox .cmp-tag.r{right:10px}' +
+    '.cmp-note{grid-column:1/-1;padding:10px 14px;border-radius:12px;background:#fff3e3;color:#7a4b12;font-size:13px;margin-bottom:4px}';
+  document.head.appendChild(st);
+  const box = document.createElement('div'); box.id = 'cmpBox';
+  box.innerHTML = '<img id="cmpBefore" alt=""><img id="cmpAfter" alt=""><div class="cmp-line" id="cmpLine"><div class="cmp-knob">\u2194</div></div><span class="cmp-tag l">Tr\u01b0\u1edbc</span><span class="cmp-tag r">Sau</span>';
+  stage.appendChild(box);
+  const before = g('cmpBefore'), after = g('cmpAfter'), line = g('cmpLine');
+  const actions = document.querySelector('#lightbox .lb-actions');
+  const btn = document.createElement('button'); btn.className = 'lb-btn'; btn.id = 'lbCmp'; btn.style.display = 'none';
+  if (actions) actions.insertBefore(btn, actions.firstChild);
+
+  function setPos(p) {
+    pos = Math.max(0, Math.min(100, p));
+    after.style.clipPath = 'inset(0 0 0 ' + pos + '%)';
+    after.style.webkitClipPath = 'inset(0 0 0 ' + pos + '%)';
+    line.style.left = pos + '%';
+  }
+  function fit() {
+    if (!after.naturalWidth) return;
+    const aw = stage.clientWidth - 32, ah = stage.clientHeight - 66;
+    const r = Math.min(aw / after.naturalWidth, ah / after.naturalHeight);
+    box.style.width = Math.floor(after.naturalWidth * r) + 'px';
+    box.style.height = Math.floor(after.naturalHeight * r) + 'px';
+    box.style.visibility = 'visible';
+  }
+  after.addEventListener('load', fit);
+  window.addEventListener('resize', fit);
+
+  const keyOf = n => String(n || '').replace(/\.[^.]*$/, '').toLowerCase().replace(/[^a-z0-9\u00c0-\u1ef9]/g, '');
+  const numOf = n => { const m = String(n || '').replace(/\.[^.]*$/, '').match(/(\d{3,})\D*$/); return m ? m[1] : ''; };
+  function findOrig(p) {
+    const list = state.photos || [];
+    let m = list.find(x => x.name === p.name && x.id !== p.id);
+    if (!m) { const k = keyOf(p.name); m = list.find(x => x.type !== 'video' && x.id !== p.id && keyOf(x.name) === k); }
+    if (!m) { const nn = numOf(p.name); if (nn) { const c = list.filter(x => x.type !== 'video' && numOf(x.name) === nn); if (c.length === 1) m = c[0]; } }
+    return m || null;
+  }
+  function cmpUpdate() {
+    const lbImg = g('lbImg');
+    const p = window.currentList()[state.lbIndex];
+    curMatch = (state.view === 'edited' && p && p.type !== 'video') ? findOrig(p) : null;
+    btn.style.display = curMatch ? '' : 'none';
+    btn.textContent = cmpOn ? '\u2194 Tr\u01b0\u1edbc/Sau: B\u1eadt' : '\u2194 Tr\u01b0\u1edbc/Sau: T\u1eaft';
+    if (curMatch && cmpOn) {
+      lbImg.style.display = 'none';
+      const ua = driveFull(p.id), ub = driveFull(curMatch.id);
+      box.style.display = 'block';
+      if (after.dataset.src !== ua) { after.dataset.src = ua; box.style.visibility = 'hidden'; after.src = ua; } else fit();
+      if (before.dataset.src !== ub) { before.dataset.src = ub; before.src = ub; }
+      setPos(50);
+    } else {
+      box.style.display = 'none';
+    }
+  }
+  btn.addEventListener('click', function () { cmpOn = !cmpOn; window.showLightboxMedia(); });
+  const _show = window.showLightboxMedia;
+  window.showLightboxMedia = function () { const r = _show.apply(this, arguments); try { cmpUpdate(); } catch (e) {} return r; };
+
+  const posFromEvent = e => { const r = box.getBoundingClientRect(); return (e.clientX - r.left) / r.width * 100; };
+  box.addEventListener('pointerdown', function (e) { dragging = true; try { box.setPointerCapture(e.pointerId); } catch (_) {} setPos(posFromEvent(e)); e.stopPropagation(); e.preventDefault(); });
+  box.addEventListener('pointermove', function (e) { if (!dragging) return; setPos(posFromEvent(e)); e.stopPropagation(); });
+  ['pointerup', 'pointercancel'].forEach(function (n) { box.addEventListener(n, function (e) { dragging = false; e.stopPropagation(); }); });
+  ['touchstart', 'touchmove', 'touchend'].forEach(function (n) { box.addEventListener(n, function (e) { e.stopPropagation(); }, { passive: true }); });
+  ['click', 'dblclick', 'mousedown', 'mouseup'].forEach(function (n) { box.addEventListener(n, function (e) { e.stopPropagation(); }); });
+
+  const _rg = window.renderGrid;
+  window.renderGrid = function () {
+    const r = _rg.apply(this, arguments);
+    try {
+      if (state.view === 'edited') {
+        const c = g('content');
+        if (c && c.querySelector('.tile') && !c.querySelector('.cmp-note')) {
+          const d = document.createElement('div'); d.className = 'cmp-note';
+          d.textContent = '\u2194 B\u1ea5m v\u00e0o \u1ea3nh r\u1ed3i k\u00e9o thanh tr\u01b0\u1ee3t \u0111\u1ec3 xem \u1ea3nh tr\u01b0\u1edbc / sau khi ch\u1ec9nh';
+          c.insertBefore(d, c.firstChild);
+        }
+      }
+    } catch (e) {}
+    return r;
+  };
+})();</script></body>
 </html>
